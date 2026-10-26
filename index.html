@@ -1,0 +1,1264 @@
+<!doctype html>
+<html lang="es">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Práctica 6 · MUX 4:1 + ROM + Display 7 segmentos</title>
+<meta name="description" content="Simulador interactivo de la Práctica 6 de Diseño Digital: multiplexor 4 a 1 que lee una ROM y muestra el dato en un display de 7 segmentos (Arduino UNO).">
+<link rel="icon" href="data:,">
+<script>
+/* Tema: se resuelve antes de pintar para evitar parpadeo */
+(function(){
+  var mode='auto';
+  try{ mode=localStorage.getItem('p6-theme')||'auto'; }catch(e){}
+  var dark=window.matchMedia&&matchMedia('(prefers-color-scheme: dark)').matches;
+  var r=document.documentElement;
+  r.dataset.mode=mode;
+  r.dataset.theme=mode==='auto'?(dark?'dark':'light'):mode;
+})();
+</script>
+<style>
+:root{
+  --bg:#f3f6f8; --card:#ffffff; --card2:#f6f9fb; --ink:#13202b; --muted:#587083; --line:#d7e0e7;
+  --accent:#0a7c78; --accent-ink:#ffffff; --accent-soft:rgba(10,124,120,.12);
+  --c1:#12a150; --c0:#9aa9b5; --hl:#f59e0b;
+  --seg-on:#ff3b30; --seg-off:#3b1a18; --seg-glow:rgba(255,59,48,.85);
+  --table:#dde5ea; --shadow:0 1px 2px rgba(15,35,50,.06),0 8px 24px rgba(15,35,50,.06);
+  --term-bg:#0b1117; --term-ink:#7ee787;
+}
+:root[data-theme="dark"]{
+  --bg:#0c1217; --card:#141c24; --card2:#1a242e; --ink:#e5edf3; --muted:#8ea3b4; --line:#26343f;
+  --accent:#2dd4bf; --accent-ink:#04201d; --accent-soft:rgba(45,212,191,.14);
+  --c1:#34d399; --c0:#4d5e6c; --hl:#fbbf24;
+  --shadow:0 1px 2px rgba(0,0,0,.4),0 8px 24px rgba(0,0,0,.35);
+  --term-bg:#070b0f;
+}
+*{box-sizing:border-box}
+html{scroll-behavior:smooth;scroll-padding-top:70px}
+body{margin:0;background:var(--bg);color:var(--ink);font:15px/1.55 system-ui,-apple-system,"Segoe UI",Roboto,sans-serif;-webkit-text-size-adjust:100%}
+h1,h2,h3{line-height:1.2;margin:0}
+code,.mono{font-family:ui-monospace,SFMono-Regular,Consolas,"Liberation Mono",monospace}
+code{background:var(--accent-soft);padding:1px 6px;border-radius:5px;font-size:.92em}
+.wrap{max-width:1240px;margin:0 auto;padding:0 16px 60px}
+a{color:var(--accent)}
+
+/* Cabecera */
+.top{position:sticky;top:0;z-index:30;background:color-mix(in srgb,var(--bg) 88%,transparent);backdrop-filter:blur(12px);-webkit-backdrop-filter:blur(12px);border-bottom:1px solid var(--line)}
+.top .in{max-width:1240px;margin:0 auto;padding:10px 16px;display:flex;flex-wrap:wrap;gap:10px 18px;align-items:center}
+.brand{display:flex;flex-direction:column;margin-right:auto}
+.brand b{font-size:17px;letter-spacing:-.01em}
+.brand span{font-size:12.5px;color:var(--muted)}
+.nav{display:flex;flex-wrap:wrap;gap:2px}
+.nav a{font-size:13px;text-decoration:none;color:var(--muted);padding:5px 9px;border-radius:7px}
+.nav a:hover{background:var(--accent-soft);color:var(--ink)}
+.btn{font:600 13px/1 system-ui,sans-serif;border:1px solid var(--line);background:var(--card);color:var(--ink);padding:8px 12px;border-radius:9px;cursor:pointer;display:inline-flex;align-items:center;gap:7px;transition:background .12s,border-color .12s,transform .05s}
+.btn:hover{border-color:var(--accent)}
+.btn:active{transform:translateY(1px)}
+.btn:focus-visible,.sw:focus-visible,.seg-btn:focus-visible,input:focus-visible,.decbox:focus-visible{outline:3px solid var(--accent);outline-offset:2px}
+.btn.primary{background:var(--accent);color:var(--accent-ink);border-color:var(--accent)}
+.btn.on{background:var(--accent);color:var(--accent-ink);border-color:var(--accent)}
+.btn.sm{padding:6px 10px;font-size:12px}
+
+/* Tarjetas / secciones */
+.card{background:var(--card);border:1px solid var(--line);border-radius:18px;padding:22px;margin-top:22px;box-shadow:var(--shadow)}
+.card>header{display:flex;flex-wrap:wrap;gap:8px 14px;align-items:center;margin-bottom:14px}
+.card h2{font-size:20px;letter-spacing:-.01em;display:flex;align-items:center;gap:10px;margin-right:auto}
+.card h2 .n{display:inline-grid;place-items:center;width:28px;height:28px;border-radius:8px;background:var(--accent);color:var(--accent-ink);font-size:14px}
+.lead{color:var(--muted);margin:0 0 16px;max-width:92ch}
+.hint{color:var(--muted);font-size:13px}
+.hero{padding:34px 4px 6px}
+.hero h1{font-size:clamp(26px,4vw,40px);letter-spacing:-.02em}
+.hero p{max-width:80ch;color:var(--muted);font-size:16px;margin:10px 0 0}
+.chips{display:flex;flex-wrap:wrap;gap:8px;margin-top:16px}
+.chip{font:600 12.5px/1 ui-monospace,Consolas,monospace;padding:7px 10px;border-radius:999px;border:1px solid var(--line);background:var(--card);color:var(--ink)}
+.chip.v1{background:color-mix(in srgb,var(--c1) 22%,var(--card));border-color:var(--c1)}
+.chip.v0{color:var(--muted)}
+
+/* 1 · Panel */
+.panel{display:grid;grid-template-columns:repeat(auto-fit,minmax(250px,1fr));gap:18px}
+.blk{background:var(--card2);border:1px solid var(--line);border-radius:14px;padding:16px;display:flex;flex-direction:column;align-items:center;gap:12px}
+.blk h3{font-size:12px;text-transform:uppercase;letter-spacing:.09em;color:var(--muted);align-self:flex-start}
+.dip{display:flex;flex-direction:column;align-items:center;gap:8px}
+.dip-body{background:#bd2b21;border-radius:9px;padding:9px 14px 10px;display:flex;gap:16px;box-shadow:inset 0 -3px 0 rgba(0,0,0,.28),inset 0 2px 0 rgba(255,255,255,.18),0 6px 14px rgba(0,0,0,.25);position:relative}
+.dip-body .on-l{position:absolute;top:2px;left:50%;transform:translateX(-50%);font:700 8px/1 ui-monospace,monospace;color:#fff;letter-spacing:.14em;opacity:.9}
+.sw{all:unset;box-sizing:border-box;display:block;cursor:pointer;width:38px;height:72px;margin-top:10px;background:#f1f1f1;border-radius:5px;position:relative;box-shadow:inset 0 2px 4px rgba(0,0,0,.45)}
+.sw .knob{position:absolute;left:3px;right:3px;height:32px;border-radius:4px;background:linear-gradient(#ffffff,#c9ced3);bottom:3px;transition:bottom .14s ease;box-shadow:0 1px 3px rgba(0,0,0,.55)}
+.sw[aria-checked="true"] .knob{bottom:37px}
+.swl{display:flex;gap:16px}
+.swl div{width:38px;text-align:center;font:700 12px/1.25 ui-monospace,monospace}
+.swl small{display:block;color:var(--muted);font-weight:500;font-size:11px}
+.bezel{background:#090909;border-radius:14px;padding:16px 26px;box-shadow:inset 0 0 0 2px #232323,0 6px 16px rgba(0,0,0,.3)}
+.bezel svg{display:block;width:132px;height:auto}
+.seg{fill:var(--seg-off);transition:fill .08s}
+.seg.on{fill:var(--seg-on);filter:drop-shadow(0 0 5px var(--seg-glow))}
+.dp{fill:var(--seg-off)}
+.leds{display:flex;gap:16px}
+.led{display:grid;justify-items:center;gap:7px;font:700 12px/1 ui-monospace,monospace}
+.led small{color:var(--muted);font-weight:500;font-size:10.5px}
+.led i{width:30px;height:30px;border-radius:50%;background:#5c1a16;border:2px solid #2b0b09;box-shadow:inset 0 -3px 6px rgba(0,0,0,.55);transition:background .08s,box-shadow .08s}
+.led.on i{background:#ff4b3f;box-shadow:0 0 16px 5px rgba(255,75,63,.65),inset 0 2px 6px rgba(255,220,210,.9)}
+.read{display:grid;grid-template-columns:auto 1fr;gap:4px 12px;font-size:13px;align-self:stretch}
+.read dt{color:var(--muted)}
+.read dd{margin:0;font-family:ui-monospace,Consolas,monospace;font-weight:600}
+.big-val{font:700 34px/1 ui-monospace,Consolas,monospace;color:var(--accent)}
+.opts{display:grid;grid-template-columns:repeat(auto-fit,minmax(300px,1fr));gap:18px;margin-top:18px}
+.opt{background:var(--card2);border:1px solid var(--line);border-radius:14px;padding:16px}
+.opt h3{font-size:12px;text-transform:uppercase;letter-spacing:.09em;color:var(--muted);margin-bottom:10px}
+.segctl{display:inline-flex;border:1px solid var(--line);border-radius:10px;overflow:hidden;background:var(--card)}
+.seg-btn{all:unset;box-sizing:border-box;cursor:pointer;padding:9px 14px;font:600 13px/1 system-ui,sans-serif;color:var(--muted)}
+.seg-btn[aria-pressed="true"]{background:var(--accent);color:var(--accent-ink)}
+.opt p{margin:10px 0 0;font-size:13.5px;color:var(--muted)}
+.opt p b{color:var(--ink)}
+.romed{display:grid;grid-template-columns:repeat(4,1fr);gap:10px}
+.romed label{display:grid;gap:5px;font:600 12px/1.2 ui-monospace,monospace;text-align:center}
+.romed label small{color:var(--muted);font-weight:500}
+.romed input{width:100%;font:700 20px/1 ui-monospace,Consolas,monospace;text-align:center;padding:9px 4px;border-radius:9px;border:1px solid var(--line);background:var(--card);color:var(--ink)}
+.cap-only{display:none}
+.badge{align-items:center;gap:6px;font:700 12px/1 ui-monospace,monospace;padding:7px 10px;border-radius:999px;background:var(--accent-soft);color:var(--accent)}
+
+/* 2 · Protoboard */
+.scroll{overflow-x:auto;border-radius:14px}
+.boardwrap{background:var(--table);border-radius:14px;padding:6px;min-width:860px}
+#boardSvg{display:block;width:100%;height:auto}
+.pl{font:600 7.4px system-ui,sans-serif;fill:rgba(255,255,255,.92)}
+.pl.use{font-weight:800;fill:#fff}
+.bt{font:600 7px system-ui,sans-serif;fill:#6a634f}
+.wo{stroke:rgba(0,0,0,.5);stroke-width:5;fill:none;stroke-linecap:round;stroke-linejoin:round}
+.wc{stroke:var(--wc);stroke-width:3.1;fill:none;stroke-linecap:round;stroke-linejoin:round}
+.wf{stroke:#fff;stroke-width:1.2;fill:none;stroke-dasharray:3 9;stroke-linecap:round;stroke-opacity:0}
+.wh{stroke:transparent;stroke-width:14;fill:none;pointer-events:stroke}
+.wd{fill:var(--wc);stroke:rgba(0,0,0,.55);stroke-width:1}
+.wire{cursor:help}
+.wire.sig .wc{opacity:.42}
+.wire.sig.on .wc{opacity:1;filter:drop-shadow(0 0 3px var(--wc))}
+.wire.sig.on .wf{stroke-opacity:.8;animation:flow .7s linear infinite}
+.wire:hover .wc{stroke-width:4.2}
+@keyframes flow{to{stroke-dashoffset:-12}}
+.bled{fill:#8a2520;transition:fill .08s}
+.bled.on{fill:#ff5a4d;filter:drop-shadow(0 0 6px #ff3b30)}
+[data-tipid]{cursor:help}
+.tbl{width:100%;border-collapse:collapse;font-size:13.5px;font-variant-numeric:tabular-nums}
+.tbl th,.tbl td{padding:8px 10px;border-bottom:1px solid var(--line);text-align:left;white-space:nowrap}
+.tbl th{font-size:11.5px;text-transform:uppercase;letter-spacing:.07em;color:var(--muted);background:var(--card2);position:sticky;top:0}
+.tbl td.c,.tbl th.c{text-align:center}
+.tbl tr:last-child td{border-bottom:0}
+.sw-col{display:inline-block;width:12px;height:12px;border-radius:3px;vertical-align:-1px;margin-right:6px;border:1px solid rgba(0,0,0,.4)}
+.lv{display:inline-block;min-width:22px;text-align:center;font:700 12px/1 ui-monospace,monospace;padding:4px 6px;border-radius:6px;background:var(--card2);color:var(--muted)}
+.lv.one{background:color-mix(in srgb,var(--c1) 25%,var(--card));color:var(--c1)}
+.tblwrap{overflow-x:auto;border:1px solid var(--line);border-radius:12px;margin-top:16px}
+
+/* 3 · Lógica */
+.logicwrap{overflow-x:auto;border:1px solid var(--line);border-radius:14px;background:var(--card2)}
+#logicSvg{display:block;width:100%;min-width:760px;max-width:1040px;margin:0 auto;height:auto}
+.ln{fill:none;stroke-width:1.7;stroke-linecap:round;stroke-linejoin:round;transition:stroke .08s}
+.ln.v1{stroke:var(--c1)}
+.ln.v0{stroke:var(--c0)}
+.ln.act{stroke-width:3.4;filter:drop-shadow(0 0 3px var(--hl))}
+.gate{fill:var(--card);stroke:var(--ink);stroke-width:1.5}
+.gate.v1{fill:color-mix(in srgb,var(--c1) 26%,var(--card))}
+.gate.act{stroke:var(--hl);stroke-width:2.8}
+.jd{fill:var(--ink)}
+.lt{font:600 9px ui-monospace,Consolas,monospace;fill:var(--muted)}
+.lt.big{font-size:12px;fill:var(--ink);font-weight:700}
+.lt.ttl{font:700 11px system-ui,sans-serif;fill:var(--muted);letter-spacing:.06em;text-transform:uppercase}
+.muxbox{fill:none;stroke:var(--line);stroke-width:1.5;stroke-dasharray:5 4}
+.rombox{fill:var(--card);stroke:var(--ink);stroke-width:1.5}
+.decbox{fill:var(--card);stroke:var(--accent);stroke-width:2;cursor:pointer}
+.decbox:hover{fill:var(--accent-soft)}
+.lled{fill:#5c1a16;stroke:var(--ink);stroke-width:1.2}
+.lled.on{fill:#ff4b3f;filter:drop-shadow(0 0 5px #ff3b30)}
+.legend{display:flex;flex-wrap:wrap;gap:14px;font-size:13px;color:var(--muted);margin:0 0 12px}
+.legend i{display:inline-block;width:26px;height:0;border-top:3px solid;vertical-align:middle;margin-right:6px}
+.eqbox{font:600 14px/1.5 ui-monospace,Consolas,monospace;background:var(--card2);border:1px solid var(--line);border-radius:12px;padding:10px 14px;margin-bottom:14px;overflow-x:auto}
+.dec{margin-top:14px;border:1px solid var(--line);border-radius:14px;padding:16px;background:var(--card2)}
+.dec[hidden]{display:none}
+.deceq{display:grid;grid-template-columns:repeat(auto-fit,minmax(330px,1fr));gap:10px}
+.deceq .r{display:flex;flex-wrap:wrap;align-items:center;gap:6px;padding:8px 10px;background:var(--card);border:1px solid var(--line);border-radius:10px}
+.deceq .r b{font:700 14px ui-monospace,monospace;min-width:20px}
+.deceq .r .res{margin-left:auto}
+
+/* 4 · Tablas */
+.two{display:grid;grid-template-columns:minmax(0,2fr) minmax(0,1fr);gap:18px;align-items:start}
+@media (max-width:980px){.two{grid-template-columns:1fr}}
+.tbl tbody tr{cursor:pointer}
+.tbl tbody tr.active{background:var(--accent-soft);box-shadow:inset 3px 0 0 var(--accent)}
+.tbl td.one{color:var(--c1);font-weight:700}
+.tbl td.zero{color:var(--muted)}
+.tbl td.dig{color:var(--ink)}
+.tbl thead tr.g th{text-align:center;border-bottom:1px solid var(--line)}
+.tbl thead tr:nth-child(2) th{text-transform:none;font-size:13px;letter-spacing:0}
+
+/* 5 · Timing */
+.row{display:flex;flex-wrap:wrap;gap:10px;align-items:center;margin-bottom:12px}
+.scopebox{background:#0a1015;border-radius:14px;padding:6px;border:1px solid var(--line)}
+#scopeCv{display:block;width:100%;height:470px}
+.state-pill{font:600 12px ui-monospace,monospace;color:var(--muted)}
+
+/* 6 · Serie */
+.term{background:var(--term-bg);color:var(--term-ink);font:13px/1.6 ui-monospace,SFMono-Regular,Consolas,monospace;border-radius:12px;padding:14px 16px;height:270px;overflow:auto;white-space:pre;border:1px solid #1d2a34}
+.term .h{color:#9fb6c7}
+.term .cm{color:#6b8294}
+.term .ln1{color:#7ee787}
+.termbar{display:flex;gap:10px;align-items:center;margin-bottom:10px;flex-wrap:wrap}
+
+/* Tooltip */
+.tip{position:fixed;z-index:80;pointer-events:none;background:#0b1117;color:#e8f0f6;padding:7px 11px;border-radius:9px;font:12.5px/1.45 system-ui,sans-serif;max-width:300px;box-shadow:0 8px 24px rgba(0,0,0,.4);opacity:0;transition:opacity .08s;border:1px solid #223240}
+.tip.show{opacity:1}
+.tip b{color:#7ee787}
+
+footer{margin-top:30px;color:var(--muted);font-size:12.5px;text-align:center}
+
+/* Modo captura */
+#capExit{position:fixed;right:14px;bottom:14px;z-index:90;display:none;opacity:0;transition:opacity .15s}
+#capExit:hover,#capExit:focus-visible{opacity:1}
+body.capture #capExit{display:inline-flex}
+body.capture .ctl{display:none!important}
+body.capture .cap-only{display:inline-flex}
+body.capture .top{position:static;background:transparent;border:0;backdrop-filter:none}
+body.capture .card{box-shadow:none;margin-top:16px}
+body.capture .sw,body.capture .bsw{pointer-events:none}
+body.capture .tbl tbody tr{cursor:default}
+body.capture .romed input{border-color:transparent;background:transparent;pointer-events:none;-moz-appearance:textfield;appearance:textfield}
+body.capture .romed input::-webkit-outer-spin-button,body.capture .romed input::-webkit-inner-spin-button{-webkit-appearance:none;margin:0}
+body.capture[data-solo] .top,body.capture[data-solo] .hero,body.capture[data-solo] footer,body.capture[data-solo] .card:not(.solo){display:none}
+body.capture[data-solo] .card.solo{margin-top:0}
+body.capture [data-tipid]{cursor:default}
+#toast{position:fixed;left:50%;bottom:22px;transform:translateX(-50%) translateY(20px);background:#0b1117;color:#e8f0f6;padding:10px 16px;border-radius:10px;font-size:13px;opacity:0;pointer-events:none;transition:.25s;z-index:95}
+#toast.show{opacity:1;transform:translateX(-50%)}
+
+@media (max-width:640px){
+  .card{padding:16px;border-radius:14px}
+  .top .in{padding:8px 12px}
+  .nav{display:none}
+}
+@media (prefers-reduced-motion:reduce){
+  *{animation:none!important;transition:none!important}
+  html{scroll-behavior:auto}
+}
+</style>
+</head>
+<body>
+
+<header class="top ctl-keep">
+  <div class="in">
+    <div class="brand">
+      <b>Práctica 6 · MUX 4:1 → ROM → Display 7 seg</b>
+      <span>Diseño Digital · Arduino UNO · simulador interactivo</span>
+    </div>
+    <nav class="nav ctl" aria-label="Secciones">
+      <a href="#panel">Panel</a><a href="#protoboard">Protoboard</a><a href="#logica">Lógica</a>
+      <a href="#tablas">Tablas</a><a href="#timing">Señales</a><a href="#serie">Serie</a>
+    </nav>
+    <button class="btn ctl" id="themeBtn" type="button" title="Cambiar tema (auto / claro / oscuro)">Tema: auto</button>
+    <button class="btn primary ctl" id="capBtn" type="button" title="Oculta los controles para sacar capturas limpias">Modo captura</button>
+  </div>
+</header>
+
+<main class="wrap">
+
+<div class="hero">
+  <h1>Multiplexor 4 a 1 leyendo una ROM, mostrado en un display de 7 segmentos</h1>
+  <p>Cambia los dip switches <b>S1</b> y <b>S0</b>: el MUX elige una de las cuatro palabras de la ROM, el decodificador BCD → 7 segmentos la convierte en segmentos y el display la muestra. Todo se calcula compuerta por compuerta, sin tablas de búsqueda para la salida.</p>
+  <div class="chips">
+    <span class="chip">ROM: 00→3 · 01→7 · 10→1 · 11→9</span>
+    <span class="chip">Y = S1'S0'D0 + S1'S0D1 + S1S0'D2 + S1S0D3</span>
+    <span class="chip">4 MUX en paralelo (Y3..Y0)</span>
+  </div>
+</div>
+
+<!-- 1 -->
+<section class="card" id="panel">
+  <header>
+    <h2><span class="n">1</span>Panel de control</h2>
+    <span class="badge cap-only" id="capMode">Cátodo común</span>
+    <button class="btn sm ctl" data-solo="panel" type="button">Capturar sección</button>
+  </header>
+  <p class="lead ctl">Haz clic en los switches (o usa el teclado: Tab + Espacio) para cambiar la dirección de la ROM.</p>
+  <div class="panel">
+    <div class="blk">
+      <h3>Dip switch · entradas</h3>
+      <div class="dip">
+        <div class="dip-body">
+          <span class="on-l">ON ▲</span>
+          <button class="sw" id="sw1" role="switch" aria-checked="false" aria-label="Switch S1 (entrada A0)"><span class="knob"></span></button>
+          <button class="sw" id="sw0" role="switch" aria-checked="false" aria-label="Switch S0 (entrada A1)"><span class="knob"></span></button>
+        </div>
+        <div class="swl"><div>S1<small>A0</small></div><div>S0<small>A1</small></div></div>
+      </div>
+      <dl class="read">
+        <dt>Dirección</dt><dd id="ro-addr">00</dd>
+        <dt>Entrada</dt><dd id="ro-d">D0</dd>
+        <dt>Dato ROM</dt><dd id="ro-bits">0011</dd>
+      </dl>
+    </div>
+    <div class="blk">
+      <h3>Display 7 segmentos</h3>
+      <div class="bezel"><svg id="bigSeg" viewBox="0 0 172 248" role="img" aria-label="Display de 7 segmentos"></svg></div>
+      <div class="big-val" id="ro-val" aria-live="polite">3</div>
+      <span class="hint" id="ro-mode">Cátodo común · segmento encendido con nivel ALTO</span>
+    </div>
+    <div class="blk">
+      <h3>LEDs de salida · Y3..Y0</h3>
+      <div class="leds" id="leds">
+        <div class="led" id="led3"><i></i>Y3<small>D12</small></div>
+        <div class="led" id="led2"><i></i>Y2<small>D11</small></div>
+        <div class="led" id="led1"><i></i>Y1<small>D10</small></div>
+        <div class="led" id="led0"><i></i>Y0<small>D9</small></div>
+      </div>
+      <dl class="read">
+        <dt>YYYY</dt><dd id="ro-y">0011</dd>
+        <dt>Decimal</dt><dd id="ro-dec">3</dd>
+        <dt>Segmentos</dt><dd id="ro-segs">abcdg</dd>
+      </dl>
+    </div>
+  </div>
+
+  <div class="opts ctl-keep">
+    <div class="opt ctl">
+      <h3>Tipo de display</h3>
+      <div class="segctl" role="group" aria-label="Tipo de display">
+        <button class="seg-btn" id="modeCC" type="button" aria-pressed="true">Cátodo común</button>
+        <button class="seg-btn" id="modeCA" type="button" aria-pressed="false">Ánodo común</button>
+      </div>
+      <p id="anodeNote"></p>
+    </div>
+    <div class="opt">
+      <h3>ROM editable (4 palabras · 0 a 9)</h3>
+      <div class="romed" id="romed"></div>
+      <p class="ctl"><button class="btn sm" id="romReset" type="button">Restaurar 3 · 7 · 1 · 9</button></p>
+    </div>
+  </div>
+</section>
+
+<!-- 2 -->
+<section class="card" id="protoboard">
+  <header>
+    <h2><span class="n">2</span>Protoboard y conexiones</h2>
+    <button class="btn sm ctl" data-solo="protoboard" type="button">Capturar sección</button>
+  </header>
+  <p class="lead">Arduino UNO conectado a la protoboard. Rojo = 5 V, negro = GND, el resto son señales. Los cables que llevan un <b>1 lógico</b> se iluminan (y muestran flujo) según los switches. <span class="ctl">Pasa el mouse sobre cables y componentes para ver su detalle; también puedes accionar el dip switch dibujado.</span></p>
+  <div class="scroll"><div class="boardwrap"><svg id="boardSvg" viewBox="0 0 1210 505" role="img" aria-label="Diagrama de conexiones: Arduino UNO y protoboard"></svg></div></div>
+  <div class="tblwrap">
+    <table class="tbl" id="connTbl">
+      <thead><tr><th>Componente</th><th>Pin del componente</th><th>Pin del Arduino</th><th>Resistencia</th><th>Cable</th><th class="c">Nivel</th></tr></thead>
+      <tbody id="connBody"></tbody>
+    </table>
+  </div>
+  <p class="hint">Los switches usan <code>INPUT_PULLUP</code>: con el switch en ON el pin queda unido a GND y se lee LOW, que el sketch interpreta como 1. La disposición de los componentes en la protoboard es ilustrativa.</p>
+</section>
+
+<!-- 3 -->
+<section class="card" id="logica">
+  <header>
+    <h2><span class="n">3</span>Circuito lógico</h2>
+    <button class="btn sm ctl" data-solo="logica" type="button">Capturar sección</button>
+  </header>
+  <div class="eqbox">Y = S1'·S0'·D0 + S1'·S0·D1 + S1·S0'·D2 + S1·S0·D3 &nbsp;&nbsp;<span style="color:var(--muted)">(uno por bit: Y3, Y2, Y1, Y0)</span></div>
+  <div class="legend">
+    <span><i style="border-color:var(--c1)"></i>línea = 1</span>
+    <span><i style="border-color:var(--c0)"></i>línea = 0</span>
+    <span><i style="border-color:var(--c1);box-shadow:0 0 6px var(--hl);border-top-width:4px"></i>ruta activa de la entrada seleccionada</span>
+    <span class="ctl">Clic en el decodificador para ver sus ecuaciones.</span>
+  </div>
+  <div class="logicwrap"><svg id="logicSvg" viewBox="0 0 1000 830" role="img" aria-label="Circuito lógico del MUX 4 a 1 con ROM y decodificador"></svg></div>
+  <div class="row" style="margin-top:12px">
+    <button class="btn ctl" id="decBtn" type="button" aria-expanded="false" aria-controls="decPanel">▸ Ver ecuaciones del decodificador</button>
+  </div>
+  <div class="dec" id="decPanel" hidden>
+    <p class="hint" style="margin:0 0 10px">Entradas: A (MSB) = Y3 · B = Y2 · C = Y1 · D (LSB) = Y0. Cada término se pone en verde cuando vale 1. Salida activa en alto (cátodo común).</p>
+    <div class="deceq" id="decEq"></div>
+  </div>
+</section>
+
+<!-- 4 -->
+<section class="card" id="tablas">
+  <header>
+    <h2><span class="n">4</span>Tabla de verdad y contenido de la ROM</h2>
+    <button class="btn sm ctl" data-solo="tablas" type="button">Capturar sección</button>
+  </header>
+  <p class="lead">La fila activa se resalta. <span class="ctl">Haz clic en una fila para seleccionar esa dirección.</span></p>
+  <div class="two">
+    <div class="tblwrap" style="margin-top:0">
+      <table class="tbl" id="truth">
+        <thead>
+          <tr class="g"><th colspan="2">Selección</th><th rowspan="2" class="c">Entrada<br>seleccionada</th><th colspan="4">Salida del MUX</th><th rowspan="2" class="c">Decimal</th><th colspan="7">Segmentos (lit)</th><th rowspan="2" class="c">Dígito</th></tr>
+          <tr><th class="c">S1</th><th class="c">S0</th><th class="c">Y3</th><th class="c">Y2</th><th class="c">Y1</th><th class="c">Y0</th><th class="c">a</th><th class="c">b</th><th class="c">c</th><th class="c">d</th><th class="c">e</th><th class="c">f</th><th class="c">g</th></tr>
+        </thead>
+        <tbody id="truthBody"></tbody>
+      </table>
+    </div>
+    <div class="tblwrap" style="margin-top:0">
+      <table class="tbl" id="romTbl">
+        <thead><tr><th class="c">Dirección<br>S1 S0</th><th class="c">Palabra</th><th class="c">D3 D2 D1 D0</th><th class="c">Decimal</th></tr></thead>
+        <tbody id="romBody"></tbody>
+      </table>
+    </div>
+  </div>
+  <p class="hint" id="truthNote"></p>
+</section>
+
+<!-- 5 -->
+<section class="card" id="timing">
+  <header>
+    <h2><span class="n">5</span>Diagrama de señales</h2>
+    <button class="btn sm ctl" data-solo="timing" type="button">Capturar sección</button>
+  </header>
+  <p class="lead">Osciloscopio lógico de 12 s. Se dibujan S1, S0, Y3..Y0 y los pines a–g (nivel en el pin: en ánodo común las trazas a–g quedan invertidas).</p>
+  <div class="row ctl">
+    <button class="btn primary" id="autoBtn" type="button" aria-pressed="false">▶ Auto-recorrer</button>
+    <button class="btn" id="pauseBtn" type="button">⏸ Pausa</button>
+    <button class="btn" id="clearBtn" type="button">Limpiar</button>
+    <span class="state-pill" id="scopeState">en marcha</span>
+  </div>
+  <div class="scopebox"><canvas id="scopeCv" aria-label="Diagrama de señales"></canvas></div>
+</section>
+
+<!-- 6 -->
+<section class="card" id="serie">
+  <header>
+    <h2><span class="n">6</span>Monitor serie simulado</h2>
+    <button class="btn sm ctl" data-solo="serie" type="button">Capturar sección</button>
+  </header>
+  <p class="lead">Imprime una línea cada vez que cambia la selección, con el mismo formato que el sketch (9600 baudios).</p>
+  <div class="termbar ctl">
+    <button class="btn sm" id="termClear" type="button">Limpiar</button>
+    <button class="btn sm" id="termCopy" type="button">Copiar</button>
+  </div>
+  <div class="term" id="term" role="log" aria-live="off" tabindex="0"></div>
+</section>
+
+<footer>Práctica 6 · Diseño Digital · IPN — simulación didáctica; el circuito se evalúa con las compuertas y ecuaciones de la práctica.</footer>
+</main>
+
+<button class="btn primary" id="capExit" type="button">Salir del modo captura (Esc)</button>
+<div class="tip" id="tip" role="tooltip"></div>
+<div id="toast" role="status"></div>
+
+<script>
+'use strict';
+/* =====================================================================
+   1) LÓGICA DIGITAL — compuertas y ecuaciones de la práctica
+   ===================================================================== */
+const NOT = a => a ? 0 : 1;
+const AND = (...x) => x.every(Boolean) ? 1 : 0;      // AND de n entradas
+const OR  = (...x) => x.some(Boolean)  ? 1 : 0;      // OR de n entradas
+
+const SEG = ['a','b','c','d','e','f','g'];
+
+/* Ecuaciones del decodificador BCD → 7 seg (A = MSB, ! = negado) */
+const EQ = {
+  a: [['A'],['C'],['B','D'],['!B','!D']],
+  b: [['!B'],['!C','!D'],['C','D']],
+  c: [['B'],['!C'],['D']],
+  d: [['A'],['!B','!D'],['!B','C'],['C','!D'],['B','!C','D']],
+  e: [['!B','!D'],['C','!D']],
+  f: [['A'],['!C','!D'],['B','!C'],['B','!D']],
+  g: [['A'],['!B','C'],['B','!C'],['C','!D']]
+};
+const litTxt  = l => l[0] === '!' ? l[1] + "'" : l;
+const termTxt = t => t.map(litTxt).join('');
+const eqTxt   = s => s + ' = ' + EQ[s].map(termTxt).join(' + ');
+
+function decode(A, B, C, D){
+  const v = {A, B, C, D};
+  const lit = l => l[0] === '!' ? NOT(v[l[1]]) : v[l];
+  const seg = {}, terms = {};
+  for (const s of SEG){
+    terms[s] = EQ[s].map(t => AND(...t.map(lit)));   // productos
+    seg[s]   = OR(...terms[s]);                       // suma
+  }
+  return {seg, terms};
+}
+
+/* Evalúa todo el circuito para (S1,S0), el contenido de la ROM y el tipo de display */
+function compute(s1, s0, rom, anode){
+  const ns1 = NOT(s1), ns0 = NOT(s0);
+  const sel = [[ns1,ns0],[ns1,s0],[s1,ns0],[s1,s0]];            // entradas de selección de cada AND
+  const d = rom.map(w => [0,1,2,3].map(i => (w >> i) & 1));      // d[k][i] = bit i de la palabra Dk
+  const and = [], y = [];
+  for (let i = 0; i < 4; i++){                                    // un MUX por bit
+    and[i] = sel.map((p, k) => AND(p[0], p[1], d[k][i]));
+    y[i]   = OR(and[i][0], and[i][1], and[i][2], and[i][3]);
+  }
+  const dec = decode(y[3], y[2], y[1], y[0]);
+  const pins = {};
+  for (const s of SEG) pins[s] = anode ? NOT(dec.seg[s]) : dec.seg[s];   // nivel en el pin del Arduino
+  return {
+    s1, s0, ns1, ns0, sel, d, and, y, k: s1 * 2 + s0,
+    seg: dec.seg, terms: dec.terms, pins, anode,
+    value: y[3] * 8 + y[2] * 4 + y[1] * 2 + y[0],
+    bits: '' + y[3] + y[2] + y[1] + y[0]
+  };
+}
+
+/* =====================================================================
+   2) ESTADO Y UTILIDADES
+   ===================================================================== */
+const $  = (s, r = document) => r.querySelector(s);
+const $$ = (s, r = document) => [...r.querySelectorAll(s)];
+const SVGNS = 'http://www.w3.org/2000/svg';
+function S(tag, attrs = {}, parent){
+  const e = document.createElementNS(SVGNS, tag);
+  for (const k in attrs) e.setAttribute(k, attrs[k]);
+  if (parent) parent.appendChild(e);
+  return e;
+}
+const ROM_DEFAULT = [3, 7, 1, 9];
+let S1v = 0, S0v = 0, rom = ROM_DEFAULT.slice(), anode = false, ST = null, lastKey = null;
+const TIPS = {};                         // id → texto o función(ST)
+
+/* Tema */
+function applyTheme(mode){
+  const dark = matchMedia('(prefers-color-scheme: dark)').matches;
+  const r = document.documentElement;
+  r.dataset.mode = mode;
+  r.dataset.theme = mode === 'auto' ? (dark ? 'dark' : 'light') : mode;
+  $('#themeBtn').textContent = 'Tema: ' + ({auto:'auto', light:'claro', dark:'oscuro'})[mode];
+  try { localStorage.setItem('p6-theme', mode); } catch(e){}
+}
+
+/* Tooltip global */
+const tipEl = $('#tip');
+function tipText(el){
+  const host = el.closest('[data-tipid]');
+  if (!host || document.body.classList.contains('capture')) return null;
+  const t = TIPS[host.dataset.tipid];
+  return typeof t === 'function' ? t(ST) : t;
+}
+function bindTips(root){
+  root.addEventListener('mousemove', e => {
+    const t = tipText(e.target);
+    if (!t){ tipEl.classList.remove('show'); return; }
+    tipEl.innerHTML = t;
+    tipEl.classList.add('show');
+    const w = tipEl.offsetWidth, h = tipEl.offsetHeight;
+    let x = e.clientX + 16, y = e.clientY + 16;
+    if (x + w > innerWidth - 8) x = e.clientX - w - 16;
+    if (y + h > innerHeight - 8) y = e.clientY - h - 16;
+    tipEl.style.left = Math.max(8, x) + 'px';
+    tipEl.style.top  = Math.max(8, y) + 'px';
+  });
+  root.addEventListener('mouseleave', () => tipEl.classList.remove('show'));
+}
+
+/* =====================================================================
+   3) DISPLAY DE 7 SEGMENTOS (SVG reutilizable)
+   ===================================================================== */
+const SEG_POLY = {
+  a:'30,24 42,14 118,14 130,24 118,34 42,34',
+  g:'30,124 42,114 118,114 130,124 118,134 42,134',
+  d:'30,224 42,214 118,214 130,224 118,234 42,234',
+  f:'24,30 34,40 34,112 24,122 14,112 14,40',
+  b:'136,30 146,40 146,112 136,122 126,112 126,40',
+  e:'24,130 34,140 34,212 24,222 14,212 14,140',
+  c:'136,130 146,140 146,212 136,222 126,212 126,140'
+};
+const segMarkup = () => SEG.map(k => `<polygon class="seg" data-seg="${k}" points="${SEG_POLY[k]}"/>`).join('') + '<circle class="dp" cx="158" cy="228" r="7"/>';
+const miniDigit = (seg, w = 22) => `<svg viewBox="0 0 172 248" width="${w}" height="${Math.round(w*248/172)}" aria-hidden="true">` +
+  SEG.map(k => `<polygon points="${SEG_POLY[k]}" fill="${seg[k] ? '#e5372c' : 'currentColor'}" opacity="${seg[k] ? 1 : .15}"/>`).join('') + '</svg>';
+
+/* =====================================================================
+   4) PROTOBOARD
+   ===================================================================== */
+const X = c => 590 + (c - 1) * 13;
+const ROW = {a:165, b:178, c:191, d:204, e:217, f:256, g:269, h:282, i:295, j:308};
+const RAIL = {Tp:122, Tm:135, Bp:338, Bm:351};
+const Yr = r => typeof r === 'number' ? r : ROW[r];
+
+const PINS_TOP = [['SCL',141],['SDA',156],['AREF',171],['GNDt',186],['D13',201],['D12',216],['D11',231],['D10',246],['D9',261],['D8',276],
+                  ['D7',300],['D6',315],['D5',330],['D4',345],['D3',360],['D2',375],['D1',390],['D0',405]];
+const PINS_BOT = [['NC',165],['IOREF',180],['RESET',195],['3V3',210],['5V',225],['GND',240],['GND2',255],['VIN',270],
+                  ['A0',300],['A1',315],['A2',330],['A3',345],['A4',360],['A5',375]];
+const PINX = Object.fromEntries([...PINS_TOP, ...PINS_BOT]);
+const PIN_TOP_Y = 112, PIN_BOT_Y = 408;
+
+const SEGC = {a:'#ff8c00', b:'#f6c90e', c:'#26a65b', d:'#1e90ff', e:'#8e44ad', f:'#e84393', g:'#7f8c8d'};
+const LEDC = {3:'#8d5524', 2:'#00bcd4', 1:'#c0ca33', 0:'#ecf0f1'};
+const SELC = {1:'#5352ed', 0:'#48c9b0'};
+const COLNAME = {'#ff8c00':'naranja','#f6c90e':'amarillo','#26a65b':'verde','#1e90ff':'azul','#8e44ad':'morado','#e84393':'rosa','#7f8c8d':'gris',
+                 '#8d5524':'café','#00bcd4':'cian','#c0ca33':'lima','#ecf0f1':'blanco','#5352ed':'índigo','#48c9b0':'turquesa','#d62828':'rojo','#1b1b1b':'negro'};
+const SEGPIN = {a:'D2', b:'D3', c:'D4', d:'D5', e:'D6', f:'D7', g:'D8'};
+const SEGDISP = {a:7, b:6, c:4, d:2, e:1, f:9, g:10};      // número de pin del display de 10 pines
+const SEGCFG = {
+  a:{lane:86, col:22, row:'a', res:[19,22,'c']},
+  b:{lane:79, col:23, row:'a', res:[20,23,'b']},
+  c:{lane:72, col:24, row:'f', res:[19,24,'i']},
+  d:{lane:65, col:11, row:'f', res:[17,11,'j']},
+  e:{lane:58, col:12, row:'f', res:[16,12,'i']},
+  f:{lane:51, col:14, row:'a', res:[17,14,'b']},
+  g:{lane:44, col:13, row:'a', res:[16,13,'c']}
+};
+const LEDCFG = {0:{pin:'D9', lane:37, k:27}, 1:{pin:'D10', lane:30, k:32}, 2:{pin:'D11', lane:23, k:37}, 3:{pin:'D12', lane:16, k:42}};
+
+/* Cable redondeado a partir de puntos */
+function rpath(pts, r = 7){
+  let d = `M${pts[0][0]},${pts[0][1]}`;
+  for (let i = 1; i < pts.length - 1; i++){
+    const [x0,y0] = pts[i-1], [x1,y1] = pts[i], [x2,y2] = pts[i+1];
+    const l1 = Math.hypot(x1-x0, y1-y0), l2 = Math.hypot(x2-x1, y2-y1);
+    const rr = Math.min(r, l1/2, l2/2);
+    d += ` L${x1-(x1-x0)/l1*rr},${y1-(y1-y0)/l1*rr} Q${x1},${y1} ${x1+(x2-x1)/l2*rr},${y1+(y2-y1)/l2*rr}`;
+  }
+  const L = pts[pts.length-1];
+  return d + ` L${L[0]},${L[1]}`;
+}
+const lvTxt = v => v ? 'ALTO (1)' : 'BAJO (0)';
+
+/* Especificación de cables */
+const WIRES = [];
+function topWire(id, pin, lane, col, row){ return () => [[PINX[pin],PIN_TOP_Y],[PINX[pin],lane],[X(col),lane],[X(col),Yr(row)]]; }
+function botWire(id, pin, lane, col, row){ return () => [[PINX[pin],PIN_BOT_Y],[PINX[pin],lane],[X(col),lane],[X(col),Yr(row)]]; }
+
+/* señales digitales del Arduino hacia la protoboard */
+SEG.forEach(s => {
+  const c = SEGCFG[s];
+  WIRES.push({
+    id:'seg-'+s, kind:'sig', color:()=>SEGC[s], pin:SEGPIN[s],
+    pts:topWire('seg-'+s, SEGPIN[s], c.lane, c.col, c.row),
+    net:st=>st.pins[s],
+    tip:st=>`<b>Segmento ${s} → ${SEGPIN[s]}</b> vía 220 Ω<br>Pin ${SEGPIN[s]}: ${lvTxt(st.pins[s])} · segmento ${st.seg[s]?'encendido':'apagado'}`
+  });
+});
+[3,2,1,0].forEach(i => {
+  const c = LEDCFG[i];
+  WIRES.push({
+    id:'led-'+i, kind:'sig', color:()=>LEDC[i], pin:c.pin,
+    pts:topWire('led-'+i, c.pin, c.lane, c.k, 'a'),
+    net:st=>st.y[i],
+    tip:st=>`<b>LED Y${i} → ${c.pin}</b> vía 220 Ω<br>Pin ${c.pin}: ${lvTxt(st.y[i])}`
+  });
+});
+/* entradas (dip switch) y alimentación */
+WIRES.push({id:'a0', kind:'sig', color:()=>SELC[1], pin:'A0', pts:botWire('a0','A0',456,6,'j'), net:st=>st.s1,
+  tip:st=>`<b>Dip S1 → A0</b> (pull-up interno)<br>Switch ${st.s1?'ON: pin a GND → lectura LOW → S1 = 1':'OFF: pin en alto por pull-up → S1 = 0'}`});
+WIRES.push({id:'a1', kind:'sig', color:()=>SELC[0], pin:'A1', pts:botWire('a1','A1',442,7,'j'), net:st=>st.s0,
+  tip:st=>`<b>Dip S0 → A1</b> (pull-up interno)<br>Switch ${st.s0?'ON: pin a GND → lectura LOW → S0 = 1':'OFF: pin en alto por pull-up → S0 = 0'}`});
+WIRES.push({id:'p5v', kind:'pwr', color:()=>'#d62828', pin:'5V', pts:botWire('p5v','5V',484,2,RAIL.Bp),
+  tip:()=>'<b>5V (Arduino) → riel +</b><br>Alimentación. Se usa como común del display en modo ánodo común.'});
+WIRES.push({id:'pgnd', kind:'pwr', color:()=>'#1b1b1b', pin:'GND', pts:botWire('pgnd','GND',470,1,RAIL.Bm),
+  tip:()=>'<b>GND (Arduino) → riel −</b><br>Tierra común de todo el circuito.'});
+WIRES.push({id:'jg', kind:'pwr', color:()=>'#1b1b1b', pts:()=>[[X(3),RAIL.Tm],[X(3),RAIL.Bm]],
+  tip:()=>'Puente de GND entre el riel superior e inferior'});
+WIRES.push({id:'jv', kind:'pwr', color:()=>'#d62828', pts:()=>[[X(4),RAIL.Tp],[X(4),RAIL.Bp]],
+  tip:()=>'Puente de 5V entre el riel superior e inferior'});
+[6,7].forEach((c,idx) => WIRES.push({id:'dipg'+idx, kind:'pwr', color:()=>'#1b1b1b', pts:()=>[[X(c),ROW.a],[X(c),RAIL.Tm]],
+  tip:()=>`Otro lado del switch ${idx?'S0':'S1'} → GND`}));
+/* comunes del display (cambian entre GND y 5V) */
+const comTip = () => anode ? '<b>Común del display → 5V</b> (ánodo común)' : '<b>Común del display → GND</b> (cátodo común)';
+WIRES.push({id:'comT', kind:'pwr', dyn:true, color:()=>anode?'#d62828':'#1b1b1b', pts:()=>[[X(18),ROW.a],[X(18),anode?RAIL.Tp:RAIL.Tm]], tip:comTip});
+WIRES.push({id:'comB', kind:'pwr', dyn:true, color:()=>anode?'#d62828':'#1b1b1b', pts:()=>[[X(18),ROW.j],[X(18),anode?RAIL.Bp:RAIL.Bm]], tip:comTip});
+/* cátodos de los LEDs a GND */
+[0,1,2,3].forEach(i => WIRES.push({id:'ledg'+i, kind:'pwr', color:()=>'#1b1b1b',
+  pts:()=>[[X(LEDCFG[i].k+4),ROW.a],[X(LEDCFG[i].k+4),RAIL.Tm]], tip:()=>`Cátodo del LED Y${i} → GND`}));
+
+function mkWire(w, parent){
+  const g = S('g', {class:'wire '+w.kind, 'data-tipid':'w:'+w.id}, parent);
+  g.style.setProperty('--wc', w.color());
+  const pts = w.pts(), d = rpath(pts);
+  w.paths = ['wo','wc','wf','wh'].map(c => S('path', {d, class:c}, g));
+  w.dots = [pts[0], pts[pts.length-1]].map(p => S('circle', {cx:p[0], cy:p[1], r:3.3, class:'wd'}, g));
+  w.el = g;
+  TIPS['w:'+w.id] = w.tip;
+}
+
+function resSVG(id, c1, c2, row, desc){
+  const x1 = X(c1), x2 = X(c2), y = ROW[row], m = (x1+x2)/2;
+  TIPS['res:'+id] = `<b>Resistencia 220 Ω</b> (rojo-rojo-marrón)<br>${desc}`;
+  return `<g data-tipid="res:${id}"><line x1="${x1}" y1="${y}" x2="${x2}" y2="${y}" stroke="#aeb4ba" stroke-width="2.2" stroke-linecap="round"/>
+  <circle cx="${x1}" cy="${y}" r="2.6" fill="#8a9097"/><circle cx="${x2}" cy="${y}" r="2.6" fill="#8a9097"/>
+  <rect x="${m-14}" y="${y-5}" width="28" height="10" rx="4" fill="#d9b66f" stroke="#a9833c" stroke-width=".8"/>
+  <rect x="${m-9}" y="${y-5}" width="2.6" height="10" fill="#c0262c"/><rect x="${m-4.5}" y="${y-5}" width="2.6" height="10" fill="#c0262c"/>
+  <rect x="${m}" y="${y-5}" width="2.6" height="10" fill="#6b3a1c"/><rect x="${m+7}" y="${y-5}" width="2.6" height="10" fill="#d4af37"/></g>`;
+}
+
+function ledSVG(i, m){
+  const cx = (X(m) + X(m+1)) / 2, yb = 211;
+  TIPS['bled:'+i] = st => `<b>LED Y${i}</b> (rojo) · ánodo ← ${LEDCFG[i].pin} vía 220 Ω, cátodo → GND<br>${st.y[i] ? 'Encendido' : 'Apagado'}`;
+  return `<g data-tipid="bled:${i}">
+  <line x1="${X(m)}" y1="${ROW.e}" x2="${X(m)}" y2="${yb}" stroke="#c9ccd0" stroke-width="2"/><line x1="${X(m+1)}" y1="${ROW.e}" x2="${X(m+1)}" y2="${yb}" stroke="#c9ccd0" stroke-width="2"/>
+  <path id="bled${i}" class="bled" stroke="#5e1612" stroke-width="1" d="M${cx-8},${yb} V${yb-14} A8,8 0 0 1 ${cx+8},${yb-14} V${yb} Z"/>
+  <rect x="${cx-10}" y="${yb-1}" width="20" height="3.4" rx="1" fill="#b7241b"/>
+  <text x="${cx}" y="241" text-anchor="middle" class="bt" style="font-weight:800;font-size:8px">Y${i}</text></g>`;
+}
+
+function arduinoSVG(used){
+  let s = `<g data-tipid="ard">
+  <rect x="20" y="100" width="412" height="320" rx="12" fill="url(#gArd)" stroke="#00545a" stroke-width="2"/>
+  <rect x="6" y="150" width="76" height="58" rx="3" fill="#cfd3d7" stroke="#7d848a"/><rect x="14" y="160" width="62" height="38" fill="#9aa1a8"/>
+  <rect x="6" y="322" width="68" height="52" rx="3" fill="#1d1d1d"/><circle cx="34" cy="348" r="9" fill="#3a3a3a"/>
+  <rect x="104" y="124" width="26" height="26" rx="3" fill="#e0e0e0" stroke="#999"/><circle cx="117" cy="137" r="8" fill="#c62828"/>
+  <rect x="205" y="226" width="152" height="34" rx="2" fill="#1b1b1b"/>
+  ${Array.from({length:14},(_,i)=>`<rect x="${211+i*10.2}" y="222" width="4" height="4" fill="#bbb"/><rect x="${211+i*10.2}" y="260" width="4" height="4" fill="#bbb"/>`).join('')}
+  <text x="281" y="246" text-anchor="middle" font-size="9" fill="#aaa" font-family="monospace">ATmega328P</text>
+  <rect x="150" y="262" width="26" height="12" rx="6" fill="#c0c4c8" stroke="#888"/>
+  <rect x="100" y="188" width="40" height="22" rx="2" fill="#222"/><text x="120" y="203" text-anchor="middle" font-size="8" fill="#999" font-family="monospace">16U2</text>
+  <circle cx="395" cy="190" r="4" fill="#f5b800"/><text x="385" y="204" font-size="7" fill="#fff" text-anchor="middle">L</text>
+  <circle cx="395" cy="170" r="3" fill="#2ecc71"/><text x="385" y="173" font-size="7" fill="#fff" text-anchor="end">ON</text>
+  <text x="230" y="320" font-size="26" font-weight="800" fill="#fff" font-family="Arial,Helvetica,sans-serif" letter-spacing="2">ARDUINO</text>
+  <text x="318" y="346" font-size="18" font-weight="800" fill="#fff" font-family="Arial,Helvetica,sans-serif">UNO</text>
+  <text x="195" y="346" font-size="40" fill="#fff" font-family="Arial,Helvetica,sans-serif">∞</text>
+  <text x="272" y="182" text-anchor="middle" class="pl" style="font-size:8.5px;letter-spacing:.12em">DIGITAL (PWM~)</text>
+  <text x="228" y="378" text-anchor="middle" class="pl" style="font-size:8.5px;letter-spacing:.12em">POWER</text>
+  <text x="338" y="378" text-anchor="middle" class="pl" style="font-size:8.5px;letter-spacing:.12em">ANALOG IN</text>
+  <rect x="133" y="103" width="151" height="17" rx="2" fill="#151515"/><rect x="293" y="103" width="119" height="17" rx="2" fill="#151515"/>
+  <rect x="158" y="400" width="120" height="17" rx="2" fill="#151515"/><rect x="293" y="400" width="89" height="17" rx="2" fill="#151515"/>`;
+  const lab = n => n==='GNDt'||n==='GND2' ? 'GND' : n[0]==='D' ? ([3,5,6,9,10,11].includes(+n.slice(1)) ? '~' : '') + n.slice(1) : n;
+  PINS_TOP.forEach(([n,x]) => {
+    const u = used[n];
+    s += `<rect x="${x-2.6}" y="${PIN_TOP_Y-2.6}" width="5.2" height="5.2" fill="#e0bf55"/>`;
+    if (u) s += `<circle cx="${x}" cy="${PIN_TOP_Y}" r="6.6" fill="none" stroke="${u}" stroke-width="2"/>`;
+    s += `<text transform="translate(${x-3},124) rotate(90)" class="pl ${u?'use':''}">${lab(n)}</text>`;
+  });
+  PINS_BOT.forEach(([n,x]) => {
+    const u = used[n];
+    s += `<rect x="${x-2.6}" y="${PIN_BOT_Y-2.6}" width="5.2" height="5.2" fill="#e0bf55"/>`;
+    if (u) s += `<circle cx="${x}" cy="${PIN_BOT_Y}" r="6.6" fill="none" stroke="${u}" stroke-width="2"/>`;
+    s += `<text transform="translate(${x+3},395) rotate(-90)" class="pl ${u?'use':''}">${lab(n)}</text>`;
+  });
+  return s + '</g>';
+}
+
+function buildBoard(){
+  const svg = $('#boardSvg');
+  const used = {};
+  WIRES.forEach(w => { if (w.pin) used[w.pin] = w.color(); });
+  let s = `<defs><linearGradient id="gArd" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#10a8b0"/><stop offset="1" stop-color="#00757e"/></linearGradient></defs>`;
+  TIPS.ard = '<b>Arduino UNO</b> (ATmega328P)<br>Lógica a 5 V. Salidas: D2–D8 (display), D9–D12 (LEDs). Entradas: A0 (S1) y A1 (S0).';
+  s += arduinoSVG(used);
+
+  /* protoboard */
+  s += `<rect x="568" y="100" width="629" height="270" rx="10" fill="#efe8d6" stroke="#c9bfa5" stroke-width="1.5"/>
+  <rect x="574" y="226" width="617" height="21" fill="#ddd4be"/>
+  <rect x="576" y="${RAIL.Tp-9}" width="613" height="2" fill="#d33"/><rect x="576" y="${RAIL.Tm+7}" width="613" height="2" fill="#2a6fd6"/>
+  <rect x="576" y="${RAIL.Bp-9}" width="613" height="2" fill="#d33"/><rect x="576" y="${RAIL.Bm+7}" width="613" height="2" fill="#2a6fd6"/>`;
+  const hole = (x,y) => `<rect x="${x-2.2}" y="${y-2.2}" width="4.4" height="4.4" rx="1" fill="#4a4537"/>`;
+  for (let c = 1; c <= 46; c++){
+    for (const r in ROW) s += hole(X(c), ROW[r]);
+    if (c % 6 !== 0) for (const r in RAIL) s += hole(X(c), RAIL[r]);
+    if (c % 5 === 0 || c === 1){
+      s += `<text x="${X(c)}" y="152" text-anchor="middle" class="bt">${c}</text><text x="${X(c)}" y="326" text-anchor="middle" class="bt">${c}</text>`;
+    }
+  }
+  for (const r in ROW) s += `<text x="580" y="${ROW[r]+2.4}" text-anchor="middle" class="bt">${r}</text>`;
+  s += `<text x="1190" y="${RAIL.Tp+2.5}" class="bt" text-anchor="end" fill="#d33" style="fill:#c22">+</text><text x="1190" y="${RAIL.Tm+2.5}" class="bt" text-anchor="end" style="fill:#2a6fd6">−</text>
+        <text x="1190" y="${RAIL.Bp+2.5}" class="bt" text-anchor="end" style="fill:#c22">+</text><text x="1190" y="${RAIL.Bm+2.5}" class="bt" text-anchor="end" style="fill:#2a6fd6">−</text>`;
+
+  /* dip switch (cols 6-7) */
+  TIPS.dip = st => `<b>Dip switch de 2 posiciones</b><br>S1 → A0 · S0 → A1 · otro lado a GND<br>Estado: S1 = ${st.s1}, S0 = ${st.s0}. Clic para cambiar.`;
+  const dx = X(6) - 11, dw = X(7) - X(6) + 22, dy = ROW.e - 10, dh = ROW.f - ROW.e + 20;
+  s += `<g data-tipid="dip"><rect x="${dx}" y="${dy}" width="${dw}" height="${dh}" rx="3" fill="#b3261e" stroke="#6e130e" stroke-width="1.2"/>`;
+  [[6,'1'],[7,'0']].forEach(([c,n]) => {
+    s += `<g class="bsw" id="bsw${n}" style="cursor:pointer"><rect x="${X(c)-5.5}" y="${dy+7}" width="11" height="${dh-14}" rx="2" fill="#eee"/>
+      <rect id="bknob${n}" x="${X(c)-4.6}" y="${dy+8}" width="9.2" height="17" rx="1.6" fill="#fff" stroke="#8d8d8d" stroke-width=".7"/></g>
+      <text x="${X(c)}" y="${dy+dh+11}" text-anchor="middle" class="bt" style="font-weight:800;font-size:8px">S${n}</text>`;
+  });
+  s += `<text x="${(X(6)+X(7))/2}" y="${dy-3}" text-anchor="middle" style="font:700 6px monospace;fill:#7a1812">ON ▲</text></g>`;
+  [[6],[7]].forEach(([c]) => [ROW.e, ROW.f].forEach(y => s += `<circle cx="${X(c)}" cy="${y}" r="2.1" fill="#cfd2d6" pointer-events="none"/>`));
+
+  /* display de 7 segmentos (cols 16-20) */
+  TIPS.disp = st => `<b>Display 7 segmentos de 10 pines</b> (${anode?'ánodo':'cátodo'} común)<br>Segmentos a–g ← D2–D8 vía 220 Ω; común → ${anode?'5V':'GND'}<br>Muestra: <b>${st.value}</b>`;
+  const px = X(16) - 10, pw = X(20) - X(16) + 20, py = ROW.d - 9, ph = ROW.h - ROW.d + 18, cxd = X(18);
+  s += `<g data-tipid="disp"><rect x="${px}" y="${py}" width="${pw}" height="${ph}" rx="4" fill="#161616" stroke="#000" stroke-width="1"/>
+   <rect x="${px+5}" y="${py+16}" width="${pw-10}" height="${ph-32}" rx="2" fill="#050505"/>
+   <g transform="translate(${cxd-18},${(ROW.d+ROW.h)/2-26}) scale(.21)">${segMarkup()}</g>`;
+  [['g','f','COM','a','b'],['e','d','COM','c','dp']].forEach((names, ri) => names.forEach((n, i) => {
+    const cc = 16 + i, yy = ri ? ROW.h : ROW.d;
+    s += `<circle cx="${X(cc)}" cy="${yy}" r="2.1" fill="#cfd2d6"/><text x="${X(cc)}" y="${ri ? yy-4.5 : yy+9}" text-anchor="middle" style="font:700 5.6px system-ui;fill:#fff">${n}</text>`;
+  }));
+  s += '</g>';
+
+  /* resistencias de segmentos y de LEDs, LEDs */
+  SEG.forEach(sg => { const c = SEGCFG[sg].res; s += resSVG('seg-'+sg, c[0], c[1], c[2], `En serie con el segmento ${sg} (${SEGPIN[sg]} → pin ${SEGDISP[sg]} del display)`); });
+  [0,1,2,3].forEach(i => {
+    const k = LEDCFG[i].k;
+    s += resSVG('led-'+i, k, k+3, 'b', `En serie con el LED Y${i} (${LEDCFG[i].pin})`) + ledSVG(i, k+3);
+  });
+
+  svg.innerHTML = s;
+  const wg = S('g', {}, svg);
+  WIRES.forEach(w => mkWire(w, wg));
+
+  $('#bsw1').addEventListener('click', () => toggleSw(1));
+  $('#bsw0').addEventListener('click', () => toggleSw(0));
+  bindTips(svg);
+}
+
+function paintBoard(st){
+  for (const w of WIRES){
+    if (w.dyn){
+      const pts = w.pts(), d = rpath(pts);
+      w.paths.forEach(p => p.setAttribute('d', d));
+      w.el.style.setProperty('--wc', w.color());
+      [pts[0], pts[pts.length-1]].forEach((p,i) => { w.dots[i].setAttribute('cx', p[0]); w.dots[i].setAttribute('cy', p[1]); });
+    }
+    if (w.kind === 'sig') w.el.classList.toggle('on', w.net(st) === 1);
+  }
+  const dy = ROW.e - 10, dh = ROW.f - ROW.e + 20;
+  $('#bknob1').setAttribute('y', st.s1 ? dy + 8 : dy + dh - 8 - 17 - 1);
+  $('#bknob0').setAttribute('y', st.s0 ? dy + 8 : dy + dh - 8 - 17 - 1);
+  for (let i = 0; i < 4; i++) $('#bled'+i).classList.toggle('on', !!st.y[i]);
+}
+
+/* Tabla de conexiones */
+const CONN = [];
+function buildConn(){
+  const row = (comp, pin, ard, res, color, net, key) => CONN.push({comp, pin, ard, res, color, net, key});
+  row('Dip switch · S1', 'Terminal 1 (lado Arduino)', 'A0', '— (pull-up interno)', SELC[1], st=>st.s1);
+  row('Dip switch · S0', 'Terminal 2 (lado Arduino)', 'A1', '— (pull-up interno)', SELC[0], st=>st.s0);
+  row('Dip switch · S1 y S0', 'Terminales del otro lado', 'GND', '—', '#1b1b1b', null);
+  SEG.forEach(s => row('Display 7 seg · segmento '+s, 'Pin '+SEGDISP[s], SEGPIN[s], '220 Ω', SEGC[s], st=>st.pins[s]));
+  row('Display 7 seg · común', 'Pines 3 y 8', 'GND (cátodo) / 5V (ánodo)', '—', '#1b1b1b', null);
+  [3,2,1,0].forEach(i => row('LED Y'+i+' · ánodo', 'Ánodo (pata larga)', LEDCFG[i].pin, '220 Ω', LEDC[i], st=>st.y[i]));
+  row('LEDs Y3..Y0 · cátodo', 'Cátodo (pata corta)', 'GND', '—', '#1b1b1b', null);
+  row('Alimentación', 'Riel +', '5V', '—', '#d62828', null);
+  row('Alimentación', 'Riel −', 'GND', '—', '#1b1b1b', null);
+  $('#connBody').innerHTML = CONN.map((r, i) => `<tr><td>${r.comp}</td><td>${r.pin}</td><td><b>${r.ard}</b></td><td>${r.res}</td>
+    <td><span class="sw-col" style="background:${r.color}"></span>${COLNAME[r.color]||''}</td><td class="c"><span class="lv" id="cl${i}">–</span></td></tr>`).join('');
+}
+function paintConn(st){
+  CONN.forEach((r, i) => {
+    const e = $('#cl'+i);
+    if (!r.net){ e.textContent = '–'; e.classList.remove('one'); return; }
+    const v = r.net(st);
+    e.textContent = v; e.classList.toggle('one', v === 1);
+  });
+}
+
+/* =====================================================================
+   5) CIRCUITO LÓGICO (SVG ANSI)
+   ===================================================================== */
+const LG = {rails:{s1:232, ns1:248, s0:264, ns0:280}, AX:330, OX:440, yTop:130, blk:174};
+const topOf = i => LG.yTop + (3 - i) * LG.blk;
+const cY    = i => topOf(i) + 84;
+const andY  = (i, k) => topOf(i) + 30 + k * 36;
+const DEC = {x:600, y:395, w:160, h:160, ports:[425,455,495,525], out:i => 415 + i*20};
+let LOGIC = [];
+
+function lval(key, st){
+  const p = key.split('.');
+  switch (p[0]){
+    case 's1': return st.s1; case 'ns1': return st.ns1;
+    case 's0': return st.s0; case 'ns0': return st.ns0;
+    case 'd':   return st.d[p[1]][p[2]];
+    case 'and': return st.and[p[1]][p[2]];
+    case 'y':   return st.y[p[1]];
+    case 'seg': return st.seg[p[1]];
+  }
+  return 0;
+}
+
+function buildLogic(){
+  const svg = $('#logicSvg');
+  svg.innerHTML = '';
+  LOGIC = [];
+  const R = LG.rails, end = topOf(0) + 162;
+  const reg = (el, key, k) => LOGIC.push({el, key, k});
+  const ln  = (pts, key, k) => { const e = S('path', {d:'M'+pts.map(p=>p.join(',')).join(' L'), class:'ln'}, svg); reg(e, key, k); return e; };
+  const dot = (x, y) => S('circle', {cx:x, cy:y, r:2.7, class:'jd'}, svg);
+  const txt = (x, y, t, cls='lt', anchor='start') => { const e = S('text', {x, y, class:cls, 'text-anchor':anchor}, svg); e.textContent = t; return e; };
+  const gateAt = (x, y, d, key, k, tipid) => { const p = S('path', {d, class:'gate', transform:`translate(${x},${y})`, 'data-tipid':tipid}, svg); reg(p, key, k); return p; };
+  const notAt = (x, y) => {
+    S('path', {d:'M0,-10 L20,0 L0,10 Z', class:'gate', transform:`translate(${x},${y})`}, svg);
+    S('circle', {cx:x+23, cy:y, r:3, class:'gate'}, svg);
+  };
+
+  /* títulos */
+  txt(105, 118, 'ROM', 'lt ttl', 'middle');
+  txt(404, 118, 'MUX 4:1 × 4', 'lt ttl', 'middle');
+  txt(680, 118, 'Decodificador', 'lt ttl', 'middle');
+  txt(927, 118, 'Display', 'lt ttl', 'middle');
+
+  /* bloque ROM */
+  S('rect', {x:20, y:126, width:170, height:topOf(0)+162-126, rx:10, class:'rombox'}, svg);
+  txt(105, 148, 'ROM 4 × 4', 'lt big', 'middle');
+  txt(105, 164, '4 palabras de 4 bits', 'lt', 'middle');
+  for (let k = 0; k < 4; k++){
+    txt(34, 190 + k*22, '', 'lt big').id = 'romt'+k;
+  }
+  txt(34, 300, 'Salidas D0..D3:', 'lt');
+  txt(34, 314, 'una palabra por', 'lt'); txt(34, 326, 'dirección; cada', 'lt'); txt(34, 338, 'bit va a su MUX.', 'lt');
+
+  /* entradas de selección y negadores */
+  const topS = [[24,'S1','s1'],[72,'S0','s0']];
+  for (const [y, name, key] of topS){
+    const nk = 'n' + key, nR = R[nk], r = R[key];
+    txt(8, y-8, name + (name==='S1' ? ' (A0)' : ' (A1)'), 'lt big');
+    S('circle', {cx:34, cy:y, r:3.2, fill:'none', stroke:'currentColor', class:'jd', style:'fill:var(--card)'}, svg);
+    ln([[34,y],[r,y],[r,end]], key, '*');
+    dot(70, y);
+    ln([[70,y],[70,y+24],[84,y+24]], key, '*');
+    notAt(84, y+24);
+    ln([[110,y+24],[nR,y+24],[nR,end]], nk, '*');
+  }
+
+  /* cuatro MUX */
+  const pairs = [['ns1','ns0'],['ns1','s0'],['s1','ns0'],['s1','s0']];
+  const minterm = ["S1'S0'", "S1'S0", "S1S0'", "S1S0"];
+  for (let i = 3; i >= 0; i--){
+    const t = topOf(i), c = cY(i);
+    S('rect', {x:296, y:t, width:216, height:162, rx:8, class:'muxbox'}, svg);
+    txt(304, t+13, `MUX bit Y${i}`, 'lt');
+    for (let k = 0; k < 4; k++){
+      const y = andY(i, k), [rA, rB] = pairs[k];
+      ln([[R[rA],y-9],[LG.AX,y-9]], rA, k); dot(R[rA], y-9);
+      ln([[R[rB],y],[LG.AX,y]], rB, k);     dot(R[rB], y);
+      ln([[190,y+9],[LG.AX,y+9]], `d.${k}.${i}`, k);
+      txt(186, y+6, `D${k}[${i}]`, 'lt', 'end');
+      TIPS[`and:${i}:${k}`] = st => `<b>AND3</b> · ${minterm[k]}·D${k}[${i}]<br>= ${st.sel[k][0]}·${st.sel[k][1]}·${st.d[k][i]} = <b>${st.and[i][k]}</b>${st.k===k?'<br>← entrada seleccionada':''}`;
+      gateAt(LG.AX, y, 'M0,-15 L18,-15 A22,15 0 0 1 18,15 L0,15 Z', `and.${i}.${k}`, k, `and:${i}:${k}`);
+      const ex = (k === 0 || k === 3) ? 402 : 414, oy = c + [-27,-9,9,27][k];
+      ln([[LG.AX+40,y],[ex,y],[ex,oy],[LG.OX+3,oy]], `and.${i}.${k}`, k);
+    }
+    TIPS['or:'+i] = st => `<b>OR4</b> · Y${i} = ${st.and[i].join(' + ')} = <b>${st.y[i]}</b>`;
+    gateAt(LG.OX, c, 'M0,-35 Q22,-35 46,0 Q22,35 0,35 Q12,0 0,-35 Z', `y.${i}`, '*', 'or:'+i);
+    /* salida Yi → decodificador y LED */
+    const ph = 3 - i, py = DEC.ports[ph], ex2 = (i === 3 || i === 0) ? 566 : 554;
+    ln([[LG.OX+46,c],[ex2,c],[ex2,py],[DEC.x,py]], `y.${i}`, '*');
+    dot(510, c);
+    ln([[510,c],[510,c+30]], `y.${i}`, '*');
+    const led = S('circle', {cx:510, cy:c+39, r:8, class:'lled'}, svg); reg(led, `y.${i}`, '*');
+    txt(523, c+43, `Y${i}`, 'lt');
+  }
+  /* NOT tips */
+  /* decodificador */
+  TIPS.dec = '<b>Decodificador BCD → 7 segmentos</b><br>Clic para ver / ocultar las ecuaciones.';
+  const box = S('rect', {x:DEC.x, y:DEC.y, width:DEC.w, height:DEC.h, rx:10, class:'decbox', tabindex:0, role:'button', 'aria-label':'Mostrar ecuaciones del decodificador', 'data-tipid':'dec', id:'decSvgBox'}, svg);
+  txt(DEC.x+DEC.w/2, DEC.y+22, 'BCD → 7 seg', 'lt big', 'middle');
+  txt(DEC.x+DEC.w/2, DEC.y+36, 'cátodo común', 'lt', 'middle');
+  txt(DEC.x+DEC.w/2, DEC.y+DEC.h-12, '▸ ver ecuaciones', 'lt', 'middle').setAttribute('pointer-events','none');
+  ['A','B','C','D'].forEach((n, i) => {
+    txt(DEC.x+8, DEC.ports[i]+3.5, n, 'lt big').setAttribute('pointer-events','none');
+  });
+  SEG.forEach((s, i) => {
+    const y = DEC.out(i);
+    txt(DEC.x+DEC.w-8, y+3.5, s, 'lt big', 'end').setAttribute('pointer-events','none');
+    ln([[DEC.x+DEC.w,y],[840,y]], `seg.${s}`, '*');
+    txt(846, y+3.5, s, 'lt');
+  });
+  /* display */
+  S('rect', {x:872, y:406, width:112, height:146, rx:8, fill:'#0a0a0a'}, svg);
+  const dg = S('g', {transform:'translate(891,420) scale(.5)'}, svg); dg.innerHTML = segMarkup();
+  txt(928, 572, '', 'lt big', 'middle').id = 'lgVal';
+
+  /* clic en decodificador */
+  box.addEventListener('click', toggleDec);
+  box.addEventListener('keydown', e => { if (e.key === 'Enter' || e.key === ' '){ e.preventDefault(); toggleDec(); } });
+  bindTips(svg);
+}
+
+function paintLogic(st){
+  for (const o of LOGIC){
+    const v = lval(o.key, st);
+    const isGate = o.el.classList.contains('gate') || o.el.classList.contains('lled');
+    o.el.classList.toggle('v1', v === 1);
+    o.el.classList.toggle('v0', v === 0);
+    const act = o.k === '*' || o.k === st.k;
+    if (!o.el.classList.contains('lled')) o.el.classList.toggle('act', o.k === st.k || (o.k === '*' && o.el.classList.contains('ln') && /^(y|seg)\./.test(o.key)));
+    if (o.el.classList.contains('lled')) o.el.classList.toggle('on', v === 1);
+  }
+  for (let k = 0; k < 4; k++){
+    const e = $('#romt'+k);
+    if (e) e.textContent = `${(k>>1)}${k&1} → ${rom[k]}  (${rom[k].toString(2).padStart(4,'0')})`;
+  }
+  const lv = $('#lgVal'); if (lv) lv.textContent = 'valor = ' + st.value;
+  paintDecPanel(st);
+}
+
+function toggleDec(){
+  const p = $('#decPanel'), b = $('#decBtn');
+  const open = p.hidden;
+  p.hidden = !open;
+  b.setAttribute('aria-expanded', open);
+  b.textContent = (open ? '▾ Ocultar' : '▸ Ver') + ' ecuaciones del decodificador';
+}
+function paintDecPanel(st){
+  const p = $('#decEq');
+  p.innerHTML = SEG.map(s => `<div class="r"><b>${s}</b><span class="mono hint">=</span>` +
+    EQ[s].map((t, i) => `<span class="chip ${st.terms[s][i] ? 'v1' : 'v0'}">${termTxt(t)}</span>`).join('<span class="hint">+</span>') +
+    `<span class="res"><span class="lv ${st.seg[s] ? 'one' : ''}">${st.seg[s]}</span></span></div>`).join('');
+}
+
+/* =====================================================================
+   6) TABLAS
+   ===================================================================== */
+function paintTables(st){
+  let h = '';
+  for (let k = 0; k < 4; k++){
+    const r = compute(k >> 1, k & 1, rom, anode);
+    h += `<tr data-k="${k}" class="${k === st.k ? 'active' : ''}"><td class="c">${r.s1}</td><td class="c">${r.s0}</td><td class="c"><b>D${k}</b></td>` +
+      [3,2,1,0].map(i => `<td class="c ${r.y[i] ? 'one' : 'zero'}">${r.y[i]}</td>`).join('') +
+      `<td class="c dig"><b>${r.value}</b></td>` +
+      SEG.map(s => `<td class="c ${r.seg[s] ? 'one' : 'zero'}">${r.seg[s]}</td>`).join('') +
+      `<td class="c">${miniDigit(r.seg)}</td></tr>`;
+  }
+  const tb = $('#truthBody');
+  tb.innerHTML = h;
+  $$('tr', tb).forEach(tr => tr.addEventListener('click', () => { if (!document.body.classList.contains('capture')){ const k = +tr.dataset.k; setSel(k >> 1, k & 1); } }));
+  $('#romBody').innerHTML = rom.map((w, k) => `<tr class="${k === st.k ? 'active' : ''}"><td class="c">${k>>1} ${k&1}</td><td class="c"><b>D${k}</b></td>` +
+    `<td class="c mono">${w.toString(2).padStart(4,'0').split('').join(' ')}</td><td class="c"><b>${w}</b></td></tr>`).join('');
+  $('#truthNote').textContent = anode
+    ? 'Ánodo común: las columnas a–g muestran el segmento encendido (lit); en el pin del Arduino el nivel es el complemento (0 = encendido).'
+    : 'Cátodo común: un 1 en la columna del segmento significa nivel ALTO en el pin y segmento encendido.';
+}
+
+/* =====================================================================
+   7) PANEL DE CONTROL
+   ===================================================================== */
+const ANODE_TXT = {
+  cc: '<b>Cátodo común:</b> los cátodos de los 7 segmentos se unen y van a GND. Un segmento enciende cuando su pin está en <b>ALTO (1)</b>, así que las salidas del decodificador se mandan tal cual: <code>digitalWrite(pin, seg)</code>.',
+  ca: '<b>Ánodo común:</b> los ánodos se unen y van a 5V. Un segmento enciende cuando su pin está en <b>BAJO (0)</b>, por lo que el Arduino debe mandar el complemento: <code>digitalWrite(pin, !seg)</code>. Las ecuaciones no cambian; solo se invierte la salida y el común pasa de GND a 5V.'
+};
+function buildPanel(){
+  $('#bigSeg').innerHTML = segMarkup();
+  $('#romed').innerHTML = [0,1,2,3].map(k => `<label>D${k}<input class="rom-in" id="romIn${k}" type="number" min="0" max="9" step="1" inputmode="numeric" value="${rom[k]}" aria-label="Palabra D${k}, dirección ${k>>1}${k&1}"><small>dir ${k>>1}${k&1}</small></label>`).join('');
+  $$('.rom-in').forEach((inp, k) => {
+    inp.addEventListener('input', () => {
+      if (inp.value === '') return;
+      let v = Math.floor(Number(inp.value));
+      if (!Number.isFinite(v)) return;
+      v = Math.min(9, Math.max(0, v));
+      if (String(v) !== inp.value) inp.value = v;
+      setRom(k, v);
+    });
+    inp.addEventListener('change', () => { if (inp.value === '') inp.value = rom[k]; });
+  });
+  $('#romReset').addEventListener('click', () => { rom = ROM_DEFAULT.slice(); $$('.rom-in').forEach((i,k) => i.value = rom[k]); romChanged(); });
+  $('#sw1').addEventListener('click', () => toggleSw(1));
+  $('#sw0').addEventListener('click', () => toggleSw(0));
+  $('#modeCC').addEventListener('click', () => setAnode(false));
+  $('#modeCA').addEventListener('click', () => setAnode(true));
+}
+function setRom(k, v){ if (rom[k] === v) return; rom[k] = v; romChanged(); }
+function romChanged(){
+  serialNote('ROM = [' + rom.join(', ') + ']');
+  lastKey = null;
+  render();
+}
+function setAnode(v){
+  anode = v;
+  $('#modeCC').setAttribute('aria-pressed', !v);
+  $('#modeCA').setAttribute('aria-pressed', v);
+  $('#anodeNote').innerHTML = ANODE_TXT[v ? 'ca' : 'cc'];
+  $('#ro-mode').textContent = v ? 'Ánodo común · segmento encendido con nivel BAJO' : 'Cátodo común · segmento encendido con nivel ALTO';
+  $('#capMode').textContent = v ? 'Ánodo común' : 'Cátodo común';
+  render();
+}
+function toggleSw(i){ if (i === 1) S1v ^= 1; else S0v ^= 1; render(); }
+function setSel(s1, s0){ S1v = s1; S0v = s0; render(); }
+
+function paintPanel(st){
+  $('#sw1').setAttribute('aria-checked', !!st.s1);
+  $('#sw0').setAttribute('aria-checked', !!st.s0);
+  const lit = {};
+  SEG.forEach(s => lit[s] = anode ? !st.pins[s] : !!st.pins[s]);
+  $$('.seg').forEach(p => p.classList.toggle('on', !!lit[p.dataset.seg]));
+  for (let i = 0; i < 4; i++) $('#led'+i).classList.toggle('on', !!st.y[i]);
+  $('#ro-addr').textContent = '' + st.s1 + st.s0;
+  $('#ro-d').textContent = 'D' + st.k;
+  $('#ro-bits').textContent = rom[st.k].toString(2).padStart(4,'0') + ' (' + rom[st.k] + ')';
+  $('#ro-val').textContent = st.value;
+  $('#ro-y').textContent = st.bits;
+  $('#ro-dec').textContent = st.value;
+  $('#ro-segs').textContent = SEG.filter(s => st.seg[s]).join('') || '—';
+}
+
+/* =====================================================================
+   8) MONITOR SERIE
+   ===================================================================== */
+const SERIAL_HEADER = ' S1  S0 |   Dn    |  YYYY   |   valor';
+let serialLines = [];
+function serialReset(){
+  serialLines = [{t:'h', s:SERIAL_HEADER}, {t:'h', s:'--------+---------+---------+--------'}];
+  serialDraw();
+}
+function serialFmt(st){ return ` ${st.s1}   ${st.s0}  |   D${st.k}    |  ${st.bits}   |   ${st.value}`; }
+function serialPrint(st){ serialLines.push({t:'d', s:serialFmt(st)}); if (serialLines.length > 400) serialLines.splice(2, serialLines.length - 400); serialDraw(); }
+function serialNote(s){ serialLines.push({t:'c', s:'# ' + s}); serialDraw(); }
+function serialDraw(){
+  const t = $('#term');
+  const stick = t.scrollTop + t.clientHeight >= t.scrollHeight - 30;
+  t.innerHTML = serialLines.map(l => `<div class="${l.t==='h'?'h':l.t==='c'?'cm':'ln1'}">${l.s.replace(/&/g,'&amp;').replace(/</g,'&lt;')}</div>`).join('');
+  if (stick) t.scrollTop = t.scrollHeight;
+}
+
+/* =====================================================================
+   9) DIAGRAMA DE SEÑALES (osciloscopio)
+   ===================================================================== */
+const TRACES = ['S1','S0','Y3','Y2','Y1','Y0','a','b','c','d','e','f','g'];
+const scope = {t:0, run:true, auto:false, acc:0, W:12, ev:[]};
+const sample = st => [st.s1, st.s0, st.y[3], st.y[2], st.y[1], st.y[0], ...SEG.map(s => st.pins[s])];
+function scopeRecord(st){
+  if (!scope.run) return;
+  const v = sample(st), last = scope.ev[scope.ev.length - 1];
+  if (!last || last.v.some((x, i) => x !== v[i])) scope.ev.push({t:scope.t, v});
+}
+function scopeClear(){
+  scope.t = 0; scope.acc = 0;
+  scope.ev = [{t:0, v:sample(ST)}];
+}
+function scopeLabel(){
+  $('#autoBtn').setAttribute('aria-pressed', scope.auto);
+  $('#autoBtn').textContent = scope.auto ? '■ Detener auto' : '▶ Auto-recorrer';
+  $('#autoBtn').classList.toggle('primary', !scope.auto);
+  $('#autoBtn').classList.toggle('on', scope.auto);
+  $('#pauseBtn').textContent = scope.run ? '⏸ Pausa' : '▶ Reanudar';
+  $('#scopeState').textContent = (scope.run ? 'en marcha' : 'en pausa') + (scope.auto ? ' · ciclo 00→01→10→11 cada 1 s' : '');
+}
+function scopeDraw(){
+  const cv = $('#scopeCv');
+  const dpr = window.devicePixelRatio || 1, w = cv.clientWidth, h = cv.clientHeight;
+  if (!w || !h) return;
+  if (cv.width !== Math.round(w*dpr) || cv.height !== Math.round(h*dpr)){ cv.width = Math.round(w*dpr); cv.height = Math.round(h*dpr); }
+  const g = cv.getContext('2d');
+  g.setTransform(dpr, 0, 0, dpr, 0, 0);
+  g.clearRect(0, 0, w, h);
+  const cs = getComputedStyle(document.documentElement);
+  const colSel = cs.getPropertyValue('--accent').trim() || '#2dd4bf';
+  const colY = '#34d399', colS = '#fbbf24', grid = 'rgba(160,185,205,.16)', txt = 'rgba(200,220,235,.85)';
+  const L = 58, Rr = w - 12, top = 26, rowH = (h - top - 8) / TRACES.length, W = scope.W;
+  const tR = scope.t, tL = tR - W, px = t => L + (t - tL) / W * (Rr - L);
+  g.font = '600 11px ui-monospace, Consolas, monospace';
+  g.textBaseline = 'middle';
+  /* rejilla temporal */
+  g.lineWidth = 1;
+  for (let s = Math.ceil(tL); s <= tR; s++){
+    const x = Math.round(px(s)) + .5;
+    g.strokeStyle = grid; g.beginPath(); g.moveTo(x, top - 6); g.lineTo(x, h - 6); g.stroke();
+    g.fillStyle = txt; g.textAlign = 'center'; g.fillText(s + ' s', x, 11);
+  }
+  TRACES.forEach((name, r) => {
+    const y0 = top + r * rowH, yH = y0 + rowH * .22, yL = y0 + rowH * .78;
+    const col = r < 2 ? colSel : r < 6 ? colY : colS;
+    if (r === 2 || r === 6){ g.strokeStyle = 'rgba(160,185,205,.28)'; g.beginPath(); g.moveTo(8, y0); g.lineTo(Rr, y0); g.stroke(); }
+    g.fillStyle = col; g.textAlign = 'left'; g.fillText(name, 12, (yH + yL) / 2);
+    g.strokeStyle = grid; g.setLineDash([2, 4]); g.beginPath(); g.moveTo(L, yL); g.lineTo(Rr, yL); g.stroke(); g.setLineDash([]);
+    /* traza */
+    const ev = scope.ev;
+    if (!ev.length) return;
+    const yOf = v => v ? yH : yL;
+    let i0 = 0;
+    for (let i = 0; i < ev.length; i++) if (ev[i].t <= tL) i0 = i;
+    g.strokeStyle = col; g.lineWidth = 2; g.lineJoin = 'miter';
+    g.beginPath();
+    let started = false, prev = 0;
+    const xStart = Math.max(L, px(ev[i0].t));
+    g.moveTo(xStart, yOf(ev[i0].v[r])); prev = ev[i0].v[r]; started = true;
+    for (let i = i0 + 1; i < ev.length; i++){
+      if (ev[i].t > tR) break;
+      const x = px(ev[i].t);
+      g.lineTo(x, yOf(prev)); prev = ev[i].v[r]; g.lineTo(x, yOf(prev));
+    }
+    g.lineTo(px(tR), yOf(prev));
+    g.stroke(); g.lineWidth = 1;
+  });
+  /* cursor "ahora" */
+  g.strokeStyle = 'rgba(255,255,255,.35)'; g.setLineDash([4, 3]);
+  g.beginPath(); g.moveTo(Rr + .5, top - 6); g.lineTo(Rr + .5, h - 6); g.stroke(); g.setLineDash([]);
+}
+let lastTs = 0;
+function frame(ts){
+  const dt = Math.min(.25, (ts - (lastTs || ts)) / 1000);
+  lastTs = ts;
+  if (scope.run){
+    scope.t += dt;
+    if (scope.auto){
+      scope.acc += dt;
+      if (scope.acc >= 1){ scope.acc -= 1; const k = (ST.k + 1) % 4; setSel(k >> 1, k & 1); }
+    }
+    while (scope.ev.length > 2 && scope.ev[1].t < scope.t - scope.W) scope.ev.shift();
+  }
+  scopeDraw();
+  requestAnimationFrame(frame);
+}
+function buildScope(){
+  $('#autoBtn').addEventListener('click', () => {
+    scope.auto = !scope.auto;
+    if (scope.auto){ scope.run = true; scope.acc = 0; scopeRecord(ST); }
+    scopeLabel();
+  });
+  $('#pauseBtn').addEventListener('click', () => {
+    scope.run = !scope.run;
+    if (scope.run) scopeRecord(ST);
+    scopeLabel();
+  });
+  $('#clearBtn').addEventListener('click', () => { scopeClear(); });
+  scopeLabel();
+}
+
+/* =====================================================================
+   10) MODO CAPTURA
+   ===================================================================== */
+function toast(msg){
+  const t = $('#toast'); t.textContent = msg; t.classList.add('show');
+  clearTimeout(toast.h); toast.h = setTimeout(() => t.classList.remove('show'), 3200);
+}
+function enterCapture(id){
+  const b = document.body;
+  b.classList.add('capture');
+  $$('.card.solo').forEach(c => c.classList.remove('solo'));
+  if (id){ b.dataset.solo = id; const s = document.getElementById(id); if (s) s.classList.add('solo'); }
+  else delete b.dataset.solo;
+  tipEl.classList.remove('show');
+  window.scrollTo(0, 0);
+  toast('Modo captura activo · Esc o el botón inferior derecho para salir');
+}
+function exitCapture(){
+  document.body.classList.remove('capture');
+  delete document.body.dataset.solo;
+  $$('.card.solo').forEach(c => c.classList.remove('solo'));
+}
+
+/* =====================================================================
+   11) RENDER GENERAL
+   ===================================================================== */
+function render(){
+  ST = compute(S1v, S0v, rom, anode);
+  paintPanel(ST);
+  paintBoard(ST);
+  paintConn(ST);
+  paintLogic(ST);
+  paintTables(ST);
+  const key = '' + ST.s1 + ST.s0;
+  if (key !== lastKey){ lastKey = key; serialPrint(ST); }
+  scopeRecord(ST);
+  // el display grande, el del protoboard y el del diagrama comparten la clase .seg
+}
+
+function init(){
+  applyTheme(document.documentElement.dataset.mode || 'auto');
+  matchMedia('(prefers-color-scheme: dark)').addEventListener('change', () => { if (document.documentElement.dataset.mode === 'auto') applyTheme('auto'); });
+  $('#themeBtn').addEventListener('click', () => {
+    const order = ['auto','light','dark'];
+    applyTheme(order[(order.indexOf(document.documentElement.dataset.mode) + 1) % 3]);
+  });
+  buildPanel();
+  buildConn();
+  buildBoard();
+  buildLogic();
+  buildScope();
+  serialReset();
+  $('#anodeNote').innerHTML = ANODE_TXT.cc;
+  ST = compute(S1v, S0v, rom, anode);
+  scopeClear();
+  render();
+
+  $('#decBtn').addEventListener('click', toggleDec);
+  $('#termClear').addEventListener('click', () => { serialReset(); lastKey = null; serialPrint(ST); lastKey = '' + ST.s1 + ST.s0; });
+  $('#termCopy').addEventListener('click', () => {
+    const txt = serialLines.map(l => l.s).join('\n');
+    (navigator.clipboard ? navigator.clipboard.writeText(txt) : Promise.reject()).then(() => toast('Monitor serie copiado'), () => toast('No se pudo copiar'));
+  });
+  $('#capBtn').addEventListener('click', () => enterCapture(null));
+  $$('[data-solo]').forEach(b => b.addEventListener('click', () => enterCapture(b.dataset.solo)));
+  $('#capExit').addEventListener('click', exitCapture);
+  document.addEventListener('keydown', e => { if (e.key === 'Escape' && document.body.classList.contains('capture')) exitCapture(); });
+
+  const m = /captura(?:=([\w-]*))?/.exec(location.search + location.hash);
+  if (m) enterCapture(m[1] || null);
+
+  requestAnimationFrame(frame);
+}
+document.addEventListener('DOMContentLoaded', init);
+</script>
+</body>
+</html>
