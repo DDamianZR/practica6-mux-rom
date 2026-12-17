@@ -1,0 +1,8 @@
+{
+  "name": "practica6-mux-rom",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "test": "node --test"
+  }
+}
